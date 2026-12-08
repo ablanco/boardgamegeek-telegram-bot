@@ -5,14 +5,14 @@
 
 const settings = require("./settings.js");
 
-const TelegramBot = require("node-telegram-bot-api");
+const { Bot } = require("node-telegram-bot-api");
 
 const bggClient = require("bgg-xml-api-client");
 const _ = require("lodash");
 
 // TELEGRAM BOT ///////////////////////////////////////////////////////////////
 
-const bot = new TelegramBot(settings.token, { polling: true });
+const bot = new Bot(settings.token);
 
 // UTILS //////////////////////////////////////////////////////////////////////
 
@@ -217,10 +217,17 @@ Playing time: ${playingTime}
     });
 };
 
-const logErrors = function (query, id, error) {
+const logErrors = function (query, error) {
     console.error(`Inline Query: ${query}`);
     console.error(error);
-    bot.answerInlineQuery(id, []);
+};
+
+const answerInlineQuery = function (id, results) {
+    bot.api
+        .answerInlineQuery({ inline_query_id: id, results })
+        .catch(function (error) {
+            console.error(`Could not answer inline query ${id}:`, error);
+        });
 };
 
 // COMMANDS ///////////////////////////////////////////////////////////////////
@@ -229,27 +236,29 @@ const helpText =
     "This bot is intended to be used in inline mode, just type " +
     "@the_bgg_bot and a board game name in any chat.";
 
-bot.onText(/\/start.*/, function (msg) {
-    bot.sendMessage(msg.from.id, helpText);
-});
-
-bot.onText(/\/help.*/, function (msg) {
-    bot.sendMessage(msg.from.id, helpText);
+bot.hears([/\/start.*/, /\/help.*/], function ({ message }) {
+    if (message.from) {
+        return bot.api.sendMessage({
+            chat_id: message.from.id,
+            text: helpText,
+        });
+    }
 });
 
 // INLINE MODE ////////////////////////////////////////////////////////////////
 
-bot.on("inline_query", function (request) {
+bot.on("inline_query", function ({ inlineQuery: request }) {
     const inlineId = request.id;
     const query = request.query.trim().toLowerCase();
 
     // console.log(`Querying ${query}`);
 
     if (query.length === 0) {
-        bot.answerInlineQuery(inlineId, []);
+        answerInlineQuery(inlineId, []);
         return;
     }
 
+    // Keep polling while BoardGameGeek lookup is in flight.
     bggClient
         .getBggSearch(
             {
@@ -299,7 +308,7 @@ bot.on("inline_query", function (request) {
 
                 // console.log(`Kept ${games.length} results`);
 
-                Promise.all(_.map(games, renderGameData)).then(function (
+                return Promise.all(_.map(games, renderGameData)).then(function (
                     results
                 ) {
                     const gameDetails = _.reject(results, function (result) {
@@ -325,24 +334,26 @@ bot.on("inline_query", function (request) {
                             "http:https",
                             "https"
                         );
-                        game.thumb_url = details.cover;
+                        game.thumbnail_url = details.cover;
                         game.description = _.truncate(details.description, {
                             length: 100,
                         });
                         return game;
                     });
-                    games = _.reject(games, function (game) {
+                    return _.reject(games, function (game) {
                         return _.isNull(game);
                     });
-
-                    bot.answerInlineQuery(inlineId, games);
                 });
-            } else {
-                logErrors(query, inlineId, "No results");
             }
+            logErrors(query, "No results");
+            return [];
         })
         .catch(function (error) {
-            logErrors(query, inlineId, error);
+            logErrors(query, error);
+            return [];
+        })
+        .then(function (games) {
+            answerInlineQuery(inlineId, games);
         });
 });
 

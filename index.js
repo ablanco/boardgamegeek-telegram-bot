@@ -3,9 +3,8 @@
 
 'use strict';
 
-require('./src/bggBot');
-
 const http = require('http');
+const bot = require('./src/bggBot');
 
 const hostname = '0.0.0.0';
 const port = process.env.PORT || 8000;
@@ -20,4 +19,10 @@ const server = http.createServer(function (req, res) {
 
 server.listen(port, hostname, function () {
     console.log(`Server running at http://${hostname}:${port}/`);
+});
+
+bot.startPolling().catch(function (error) {
+    console.error('Telegram polling stopped:', error);
+    process.exitCode = 1;
+    server.close();
 });
