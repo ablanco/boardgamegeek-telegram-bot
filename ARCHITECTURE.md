@@ -15,11 +15,11 @@ The bot requires Node.js 18.2 or newer. To install development dependencies and 
 [`src/inlineLookup.js`](src/inlineLookup.js) exports `createInlineLookup({ bgg, maxResults })`. The factory returns an async `lookup(query)` that produces Telegram articles. Offline tests supply an adapter with scripted `search(query)` and `getGameDetails(id)` responses. The production adapter in `index.js` delegates to `bgg-xml-api-client`.
 
 1. **Normalize.** Trim and lowercase the query. A blank query gets an empty Telegram answer without calling BGG.
-2. **Search and shortlist.** The adapter uses `getBggSearch` to search for board games and expansions. The lookup reads `response.item`, drops entries without a BGG ID, builds display titles with the publication year when available, and prioritizes titles where the query appears earliest. It applies `maxResults` before fetching details.
+2. **Search and shortlist.** The adapter uses `getBggSearch` to search for board games and expansions. The lookup accepts a single `response.item` or an array, drops entries without a BGG ID, builds display titles with the publication year when available, and prioritizes titles where the query appears earliest. It applies `maxResults` before fetching details.
 3. **Fetch and render.** The lookup fetches details for each shortlisted game in parallel. The adapter uses `getBggThing` with `stats: 1`. The lookup reads `response.item` and builds the Markdown message from the primary name, designers, rank, rating, weight, publication year, player counts, play time, and BGG link. The “Best” player count comes from the `suggested_numplayers` poll and uses the count with the most “Best” votes.
 4. **Return articles.** Successful detail responses produce articles in shortlist order. Each Telegram article has a separate result ID, a title, a thumbnail, and a description truncated to 100 characters. `input_message_content` carries both the Markdown message and its parse mode.
 
-An absent search `item` or a rejected search is logged and answered with an empty list. Missing or failed detail responses are dropped individually so the remaining articles can still be returned.
+An absent search `item` or a rejected search is logged and answered with an empty list. The lookup omits games without usable details. Entries that share a BGG ID use the first usable details for that ID in shortlist order and keep their own titles and article IDs.
 
 ## Configuration
 
