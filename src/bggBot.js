@@ -28,9 +28,14 @@ const registerHandlers = function (bot, lookup) {
     bot.on("inline_query", function ({ inlineQuery }) {
         const { id, query } = inlineQuery;
         // Keep polling while BoardGameGeek lookup is in flight.
-        lookup(query).then(function (articles) {
-            answerInlineQuery(bot, id, articles);
-        });
+        lookup(query)
+            .catch(function (error) {
+                console.error(`Could not look up inline query ${id}:`, error);
+                return [];
+            })
+            .then(function (articles) {
+                answerInlineQuery(bot, id, articles);
+            });
     });
 };
 

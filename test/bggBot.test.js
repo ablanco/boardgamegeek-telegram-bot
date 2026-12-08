@@ -81,3 +81,26 @@ test("the inline handler keeps polling detached and delivers the lookup articles
         results: articles,
     });
 });
+
+test("the inline handler answers with no articles when the lookup rejects", async () => {
+    const error = new Error("Lookup failed");
+    const { queryInline } = setupBot(async () => {
+        throw error;
+    });
+    const originalConsoleError = console.error;
+    const errors = [];
+    console.error = (...args) => errors.push(args);
+
+    try {
+        const { answer } = queryInline("azul");
+        assert.deepEqual(await answer, {
+            inline_query_id: "query-1",
+            results: [],
+        });
+        assert.deepEqual(errors, [
+            ["Could not look up inline query query-1:", error],
+        ]);
+    } finally {
+        console.error = originalConsoleError;
+    }
+});
