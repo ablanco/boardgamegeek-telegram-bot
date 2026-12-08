@@ -4,7 +4,7 @@ The bot lets Telegram users search BoardGameGeek (BGG) from a chat and share a g
 
 ## Runtime
 
-[`Procfile`](Procfile) starts `node index.js`. [`index.js`](index.js) starts polling with the `node-telegram-bot-api` bot configured in [`src/bggBot.js`](src/bggBot.js). `/start` and `/help` send instructions for inline use. `inline_query` handles game lookup.
+[`Procfile`](Procfile) starts `node index.js`. [`index.js`](index.js) creates the Telegram bot, registers the handlers from [`src/bggBot.js`](src/bggBot.js), and starts polling. `/start` and `/help` send instructions for inline use. `inline_query` handles game lookup.
 
 The same process runs an HTTP server on `0.0.0.0` using `PORT` or `8000`. It responds with a plain-text usage message.
 

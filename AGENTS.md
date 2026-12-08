@@ -10,7 +10,7 @@ When `.codegraph/` exists at the repository root, use CodeGraph before searching
 
 ## Verification
 
-- Install the locked dependencies with `npm ci`. For JavaScript changes, run `./node_modules/.bin/eslint index.js src` from the repository root. The repository has no automated test suite.
+- Install the locked dependencies with `npm ci`. For JavaScript changes, run `npm test` and `./node_modules/.bin/eslint index.js src test` from the repository root.
 - `index.js` starts Telegram polling. Stub the Telegram and BGG network calls before starting the bot in an offline check.
 - For a live inline smoke test, use an inline-enabled test bot and the local credentials described in [ARCHITECTURE.md](ARCHITECTURE.md#configuration), then start `node index.js`. In Telegram, try a blank query and a known game, then select a result to inspect the shared message. Keep credentials out of commits.
 

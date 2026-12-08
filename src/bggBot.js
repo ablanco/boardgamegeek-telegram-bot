@@ -3,16 +3,7 @@
 
 "use strict";
 
-const settings = require("./settings.js");
-
-const { Bot } = require("node-telegram-bot-api");
-
-const bggClient = require("bgg-xml-api-client");
 const _ = require("lodash");
-
-// TELEGRAM BOT ///////////////////////////////////////////////////////////////
-
-const bot = new Bot(settings.token);
 
 // UTILS //////////////////////////////////////////////////////////////////////
 
@@ -60,7 +51,7 @@ const decodeHtmlEntities = function (string) {
     });
 };
 
-const renderGameData = function (game) {
+const renderGameData = function (game, bggClient, bggOptions) {
     const gameId = game.originalId;
     const url = `https://boardgamegeek.com/boardgame/${gameId}/`;
 
@@ -68,7 +59,7 @@ const renderGameData = function (game) {
 
     return new Promise(function (resolve) {
         bggClient
-            .getBggThing({ id: gameId, stats: 1 }, settings.bggClient)
+            .getBggThing({ id: gameId, stats: 1 }, bggOptions)
             .then(function (response) {
                 const gameDetails = _.get(response, "item");
 
@@ -222,7 +213,7 @@ const logErrors = function (query, error) {
     console.error(error);
 };
 
-const answerInlineQuery = function (id, results) {
+const answerInlineQuery = function (bot, id, results) {
     bot.api
         .answerInlineQuery({ inline_query_id: id, results })
         .catch(function (error) {
@@ -236,29 +227,19 @@ const helpText =
     "This bot is intended to be used in inline mode, just type " +
     "@the_bgg_bot and a board game name in any chat.";
 
-bot.hears([/\/start.*/, /\/help.*/], function ({ message }) {
-    if (message.from) {
-        return bot.api.sendMessage({
-            chat_id: message.from.id,
-            text: helpText,
-        });
-    }
-});
-
 // INLINE MODE ////////////////////////////////////////////////////////////////
 
-bot.on("inline_query", function ({ inlineQuery: request }) {
+const handleInlineQuery = function (bot, bggClient, settings, request) {
     const inlineId = request.id;
     const query = request.query.trim().toLowerCase();
 
     // console.log(`Querying ${query}`);
 
     if (query.length === 0) {
-        answerInlineQuery(inlineId, []);
+        answerInlineQuery(bot, inlineId, []);
         return;
     }
 
-    // Keep polling while BoardGameGeek lookup is in flight.
     bggClient
         .getBggSearch(
             {
@@ -308,9 +289,10 @@ bot.on("inline_query", function ({ inlineQuery: request }) {
 
                 // console.log(`Kept ${games.length} results`);
 
-                return Promise.all(_.map(games, renderGameData)).then(function (
-                    results
-                ) {
+                const detailRequests = _.map(games, function (game) {
+                    return renderGameData(game, bggClient, settings.bggClient);
+                });
+                return Promise.all(detailRequests).then(function (results) {
                     const gameDetails = _.reject(results, function (result) {
                         return _.isString(result);
                     });
@@ -353,8 +335,24 @@ bot.on("inline_query", function ({ inlineQuery: request }) {
             return [];
         })
         .then(function (games) {
-            answerInlineQuery(inlineId, games);
+            answerInlineQuery(bot, inlineId, games);
         });
-});
+};
 
-module.exports = bot;
+const registerHandlers = function (bot, bggClient, settings) {
+    bot.hears([/\/start.*/, /\/help.*/], function ({ message }) {
+        if (message.from) {
+            return bot.api.sendMessage({
+                chat_id: message.from.id,
+                text: helpText,
+            });
+        }
+    });
+
+    bot.on("inline_query", function ({ inlineQuery }) {
+        // Keep polling while BoardGameGeek lookup is in flight.
+        handleInlineQuery(bot, bggClient, settings, inlineQuery);
+    });
+};
+
+module.exports = registerHandlers;

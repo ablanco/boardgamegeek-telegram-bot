@@ -4,7 +4,13 @@
 'use strict';
 
 const http = require('http');
-const bot = require('./src/bggBot');
+const { Bot } = require('node-telegram-bot-api');
+const bggClient = require('bgg-xml-api-client');
+const registerHandlers = require('./src/bggBot');
+const settings = require('./src/settings');
+
+const bot = new Bot(settings.token);
+registerHandlers(bot, bggClient, settings);
 
 const hostname = '0.0.0.0';
 const port = process.env.PORT || 8000;

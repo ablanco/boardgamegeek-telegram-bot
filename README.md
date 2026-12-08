@@ -14,6 +14,11 @@ This bot makes use of the BGG's
 
 [![Powered by BGG](https://raw.githubusercontent.com/ablanco/boardgamegeek-telegram-bot/refs/heads/master/powered_by_BGG_01_SM.png)](https://boardgamegeek.com/)
 
+## Development
+
+Install dependencies with `npm ci` and run the unit tests with `npm test`.
+The tests run offline and require no Telegram or BoardGameGeek credentials.
+
 ## Boring Legal Stuff
 
 MIT License
