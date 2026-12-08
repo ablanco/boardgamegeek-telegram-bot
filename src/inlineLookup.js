@@ -33,8 +33,8 @@ const decodeHtmlEntities = function (string) {
     });
 };
 
-const renderGameArticle = function (game, gameDetails) {
-    const url = `https://boardgamegeek.com/boardgame/${game.originalId}/`;
+const renderGameDetails = function (originalId, gameDetails) {
+    const url = `https://boardgamegeek.com/boardgame/${originalId}/`;
 
     let name = _.get(gameDetails, "name", []);
     let designers = _.get(gameDetails, "link", []);
@@ -55,32 +55,32 @@ const renderGameArticle = function (game, gameDetails) {
     const maxPlayers = _.get(gameDetails, "maxplayers.value", "");
 
     const polls = _.get(gameDetails, "poll", []);
-    let suggestedPlayers = _.find(polls, function (item) {
+    const playerCountPoll = _.find(polls, function (item) {
         return _.get(item, "name", "") === "suggested_numplayers";
     });
-    const totalVotes = parseInt(_.get(suggestedPlayers, "totalvotes", "0"), 10);
-    if (totalVotes > 0) {
-        suggestedPlayers = _.get(suggestedPlayers, "results", []);
-        suggestedPlayers = _.reduce(
-            suggestedPlayers,
-            function (result, item) {
-                const best = _.find(
-                    _.get(item, "result", []),
-                    function (votes) {
-                        return _.get(votes, "value", "") === "Best";
-                    }
-                );
-                const numVotes = parseInt(_.get(best, "numvotes", "0"), 10);
-                if (numVotes > result[1]) {
-                    return [_.get(item, "numplayers", "unknown"), numVotes];
+    const totalVotes = parseInt(_.get(playerCountPoll, "totalvotes", "0"), 10);
+    const pollRows =
+        totalVotes > 0 ? _.get(playerCountPoll, "results", []) : [];
+    const bestPlayerSuggestion = _.reduce(
+        pollRows,
+        function (bestSuggestion, pollRow) {
+            const bestVote = _.find(
+                _.get(pollRow, "result", []),
+                function (vote) {
+                    return _.get(vote, "value", "") === "Best";
                 }
-                return result;
-            },
-            ["unknown", -1]
-        );
-    } else {
-        suggestedPlayers = ["unknown", -1];
-    }
+            );
+            const voteCount = parseInt(_.get(bestVote, "numvotes", "0"), 10);
+            if (voteCount > bestSuggestion.voteCount) {
+                return {
+                    playerCount: _.get(pollRow, "numplayers", "unknown"),
+                    voteCount,
+                };
+            }
+            return bestSuggestion;
+        },
+        { playerCount: "unknown", voteCount: -1 }
+    );
 
     const playingTime = _.get(gameDetails, "playingtime.value", "");
     const description = _.get(gameDetails, "description", "");
@@ -110,38 +110,30 @@ const renderGameArticle = function (game, gameDetails) {
     }
 
     return {
-        type: "article",
-        id: String(Math.random()).substring(2),
-        originalId: game.originalId,
-        title: game.title,
-        input_message_content: {
-            message_text: `*${decodeHtmlEntities(name)}*
+        messageText: `*${decodeHtmlEntities(name)}*
 Designer(s): ${designers}
 Rank: ${rank}
 Average rating: ${average}
 Weight: ${weight}
 Published in: ${year}
-Players: ${minPlayers} - ${maxPlayers} (Best: ${suggestedPlayers[0]})
+Players: ${minPlayers} - ${maxPlayers} (Best: ${bestPlayerSuggestion.playerCount})
 Playing time: ${playingTime}
 
 [Open in BGG](${url})`,
-            parse_mode: "Markdown",
-            disable_web_page_preview: false,
-        },
-        thumbnail_url: cover
+        thumbnailUrl: cover
             .replace("&amp;&amp;#35;40;&amp;&amp;#35;41;", "()")
             .replace("http:https", "https"),
         description: _.truncate(description, { length: 100 }),
     };
 };
 
-const getGameArticle = async function (bgg, game) {
+const getRenderedGameDetails = async function (bgg, originalId) {
     try {
-        const response = await bgg.getGameDetails(game.originalId);
+        const response = await bgg.getGameDetails(originalId);
         const gameDetails = _.get(response, "item");
         return _.isNil(gameDetails)
             ? null
-            : renderGameArticle(game, gameDetails);
+            : renderGameDetails(originalId, gameDetails);
     } catch {
         return null;
     }
@@ -167,7 +159,7 @@ const createInlineLookup = function ({ bgg, maxResults }) {
                 return [];
             }
 
-            const games = _.map(results, function (game) {
+            const games = _.castArray(results).map(function (game) {
                 const originalId = _.get(game, "id", null);
                 if (_.isNull(originalId)) {
                     return null;
@@ -185,11 +177,38 @@ const createInlineLookup = function ({ bgg, maxResults }) {
             const ranked = sortGamesByRelevance(_.compact(games), query);
             const shortlist = _.slice(ranked, 0, maxResults);
 
-            const articles = await Promise.all(
+            const shortlistDetails = await Promise.all(
                 shortlist.map(function (game) {
-                    return getGameArticle(bgg, game);
+                    return getRenderedGameDetails(bgg, game.originalId);
                 })
             );
+            const firstDetailsById = new Map();
+            shortlistDetails.forEach(function (details, index) {
+                const { originalId } = shortlist[index];
+                if (details && !firstDetailsById.has(originalId)) {
+                    firstDetailsById.set(originalId, details);
+                }
+            });
+
+            const articles = shortlist.map(function ({ originalId, title }) {
+                const details = firstDetailsById.get(originalId);
+                if (!details) {
+                    return null;
+                }
+                return {
+                    type: "article",
+                    id: String(Math.random()).substring(2),
+                    originalId,
+                    title,
+                    input_message_content: {
+                        message_text: details.messageText,
+                        parse_mode: "Markdown",
+                        disable_web_page_preview: false,
+                    },
+                    thumbnail_url: details.thumbnailUrl,
+                    description: details.description,
+                };
+            });
             return _.compact(articles);
         } catch (error) {
             logErrors(query, error);

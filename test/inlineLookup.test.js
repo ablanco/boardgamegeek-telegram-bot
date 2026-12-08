@@ -36,6 +36,27 @@ test("a blank lookup returns no articles without calling BGG", async () => {
     assert.deepEqual(detailCalls, []);
 });
 
+test("lookup requests details and returns an article for a single search item", async () => {
+    const { lookup, detailCalls } = setupLookup({
+        searchResult: {
+            item: { id: 42, name: { value: "Azul" } },
+        },
+        details: { 42: { item: {} } },
+    });
+
+    const articles = await lookup("azul");
+
+    assert.deepEqual(detailCalls, [42]);
+    assert.deepEqual(
+        articles.map(({ type, originalId, title }) => ({
+            type,
+            originalId,
+            title,
+        })),
+        [{ type: "article", originalId: 42, title: "Azul" }]
+    );
+});
+
 test("lookup normalizes the query and limits the ranked shortlist before requesting details", async () => {
     let finishFirstDetail;
     const firstDetail = new Promise((resolve) => {
@@ -69,6 +90,89 @@ test("lookup normalizes the query and limits the ranked shortlist before request
         articles.map(({ title }) => title),
         ["Azul (2017)", "Mini Azul"]
     );
+});
+
+test("duplicate BGG IDs share the first usable details in shortlist order", async () => {
+    let finishFirstUsableDetail;
+    const firstUsableDetail = new Promise((resolve) => {
+        finishFirstUsableDetail = resolve;
+    });
+    const detailScript = [
+        {},
+        { item: { name: { type: "primary", value: "Azul Mini" } } },
+        new Error("Game details unavailable"),
+        firstUsableDetail,
+        {
+            item: {
+                name: { type: "primary", value: "Later details" },
+                description: "Later description",
+                thumbnail: "https://example.com/later.png",
+            },
+        },
+    ];
+    const detailCalls = [];
+    const lookup = createInlineLookup({
+        bgg: {
+            async search() {
+                return {
+                    item: [
+                        { id: 42, name: { value: "Classic Azul Reprint" } },
+                        { id: 42, name: { value: "Azul" } },
+                        { id: 28, name: { value: "Azul Mini" } },
+                        { id: 42, name: { value: "Azul Alternate" } },
+                        { id: 42, name: { value: "Azul Edition" } },
+                    ],
+                };
+            },
+            async getGameDetails(id) {
+                detailCalls.push(id);
+                const detail = detailScript.shift();
+                if (detail instanceof Error) {
+                    throw detail;
+                }
+                return detail;
+            },
+        },
+        maxResults: 5,
+    });
+
+    const pending = lookup("azul");
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual(detailCalls, [42, 28, 42, 42, 42]);
+    finishFirstUsableDetail({
+        item: {
+            name: { type: "primary", value: "Azul Primary" },
+            description: "First usable description",
+            thumbnail: "https://example.com/azul.png",
+        },
+    });
+    const articles = await pending;
+
+    assert.deepEqual(
+        articles.map(({ title }) => title),
+        [
+            "Azul",
+            "Azul Mini",
+            "Azul Alternate",
+            "Azul Edition",
+            "Classic Azul Reprint",
+        ]
+    );
+    assert.equal(new Set(articles.map(({ id }) => id)).size, articles.length);
+    assert.match(
+        articles[1].input_message_content.message_text,
+        /^\*Azul Mini\*/
+    );
+    const duplicates = articles.filter(({ originalId }) => originalId === 42);
+    assert.equal(duplicates.length, 4);
+    for (const article of duplicates) {
+        assert.match(
+            article.input_message_content.message_text,
+            /^\*Azul Primary\*/
+        );
+        assert.equal(article.description, "First usable description");
+        assert.equal(article.thumbnail_url, "https://example.com/azul.png");
+    }
 });
 
 const assertEmptySearch = async function (searchResult, reason) {
@@ -139,6 +243,10 @@ test("lookup preserves article formatting and omits only missing or failed detai
                                     numplayers: 2,
                                     result: [{ value: "Best", numvotes: 7 }],
                                 },
+                                {
+                                    numplayers: 4,
+                                    result: [{ value: "Best", numvotes: 7 }],
+                                },
                             ],
                         },
                     ],
@@ -170,6 +278,10 @@ test("lookup preserves article formatting and omits only missing or failed detai
     assert.equal(
         secondArticle.thumbnail_url,
         "https://i.imgur.com/zBdJWnB.pngm"
+    );
+    assert.match(
+        secondArticle.input_message_content.message_text,
+        /\(Best: unknown\)/
     );
     assert.deepEqual(article, {
         type: "article",
