@@ -2,10 +2,7 @@ const assert = require("node:assert/strict");
 const test = require("node:test");
 const registerHandlers = require("../src/bggBot");
 
-const setupBot = function (
-    bggClient = {},
-    settings = { bggClient: {}, maxResults: 10 }
-) {
+const setupBot = function (lookup) {
     const messages = [];
     const commands = [];
     const handlers = new Map();
@@ -22,7 +19,7 @@ const setupBot = function (
             handlers.set(event, handler);
         },
     };
-    registerHandlers(bot, bggClient, settings);
+    registerHandlers(bot, lookup);
 
     return {
         messages,
@@ -34,14 +31,17 @@ const setupBot = function (
             await command.handler({ message: { from: { id: 21 }, text } });
         },
         queryInline(query) {
-            return new Promise((resolve) => {
-                bot.api.answerInlineQuery = async function (answer) {
-                    resolve(answer);
-                };
-                handlers.get("inline_query")({
-                    inlineQuery: { id: "query-1", query },
-                });
+            let receiveAnswer;
+            const answer = new Promise((resolve) => {
+                receiveAnswer = resolve;
             });
+            bot.api.answerInlineQuery = async function (reply) {
+                receiveAnswer(reply);
+            };
+            const handled = handlers.get("inline_query")({
+                inlineQuery: { id: "query-1", query },
+            });
+            return { answer, handled };
         },
     };
 };
@@ -58,178 +58,49 @@ for (const command of ["/start", "/help"]) {
     });
 }
 
-test("a blank inline query skips BGG and returns no articles", async () => {
-    const { queryInline } = setupBot({
-        getBggSearch() {
-            assert.fail("A blank query should not search BGG");
-        },
+test("the inline handler keeps polling detached and delivers the lookup articles", async () => {
+    let finishLookup;
+    const pending = new Promise((resolve) => {
+        finishLookup = resolve;
     });
+    const queries = [];
+    const { queryInline } = setupBot((query) => {
+        queries.push(query);
+        return pending;
+    });
+    const articles = [{ type: "article", id: "1", title: "Azul" }];
 
-    assert.deepEqual(await queryInline(" \t "), {
+    const { answer, handled } = queryInline("  AZUL  ");
+
+    assert.equal(handled, undefined);
+    assert.deepEqual(queries, ["  AZUL  "]);
+
+    finishLookup(articles);
+    assert.deepEqual(await answer, {
         inline_query_id: "query-1",
-        results: [],
+        results: articles,
     });
 });
 
-test("inline search normalizes the query, ranks titles, and limits detail requests", async () => {
-    const searchCalls = [];
-    const detailCalls = [];
-    const bggOptions = { authorizationKey: "test-key" };
-    const { queryInline } = setupBot(
-        {
-            async getBggSearch(params, options) {
-                searchCalls.push({ params, options });
-                return {
-                    item: [
-                        { id: 28, name: { value: "Mini Azul" } },
-                        { name: { value: "Azul without an ID" } },
-                        {
-                            id: 42,
-                            name: { value: "Azul" },
-                            yearpublished: { value: 2017 },
-                        },
-                        { id: 57, name: { value: "Double Azul" } },
-                    ],
-                };
-            },
-            async getBggThing({ id, stats }, options) {
-                detailCalls.push({ id, stats, options });
-                return {
-                    item: { name: { type: "primary", value: `Game ${id}` } },
-                };
-            },
-        },
-        { bggClient: bggOptions, maxResults: 2 }
-    );
-
-    const answer = await queryInline("  AZUL  ");
-
-    assert.equal(answer.inline_query_id, "query-1");
-    assert.deepEqual(searchCalls, [
-        {
-            params: {
-                query: "azul",
-                type: ["boardgame", "boardgameexpansion"],
-            },
-            options: bggOptions,
-        },
-    ]);
-    assert.deepEqual(detailCalls, [
-        { id: 42, stats: 1, options: bggOptions },
-        { id: 28, stats: 1, options: bggOptions },
-    ]);
-    assert.deepEqual(
-        answer.results.map(({ title }) => title),
-        ["Azul (2017)", "Mini Azul"]
-    );
-});
-
-test("inline results render game details and omit missing or failed detail responses", async () => {
-    const { queryInline } = setupBot({
-        async getBggSearch() {
-            return {
-                item: [
-                    { id: 42, name: { value: "Azul" } },
-                    { id: 28, name: { value: "Mini Azul" } },
-                    { id: 57, name: { value: "Double Azul" } },
-                ],
-            };
-        },
-        async getBggThing({ id }) {
-            if (id === 28) {
-                return {};
-            }
-            if (id === 57) {
-                throw new Error("Game details unavailable");
-            }
-            return {
-                item: {
-                    name: [
-                        { type: "alternate", value: "Alternate title" },
-                        { type: "primary", value: "Azul &#38; Friends" },
-                    ],
-                    link: [
-                        {
-                            type: "boardgamedesigner",
-                            value: "Michael Kiesling",
-                        },
-                    ],
-                    thumbnail: "http:https://example.com/azul.png",
-                    description: "A".repeat(110),
-                    yearpublished: { value: 2017 },
-                    minplayers: { value: 2 },
-                    maxplayers: { value: 4 },
-                    playingtime: { value: 45 },
-                    poll: [
-                        {
-                            name: "suggested_numplayers",
-                            totalvotes: 10,
-                            results: [
-                                {
-                                    numplayers: 3,
-                                    result: [{ value: "Best", numvotes: 3 }],
-                                },
-                                {
-                                    numplayers: 2,
-                                    result: [{ value: "Best", numvotes: 7 }],
-                                },
-                            ],
-                        },
-                    ],
-                    statistics: {
-                        ratings: {
-                            average: { value: 7.756 },
-                            averageweight: { value: 1.764 },
-                            ranks: { rank: { name: "boardgame", value: 78 } },
-                        },
-                    },
-                },
-            };
-        },
+test("the inline handler answers with no articles when the lookup rejects", async () => {
+    const error = new Error("Lookup failed");
+    const { queryInline } = setupBot(async () => {
+        throw error;
     });
+    const originalConsoleError = console.error;
+    const errors = [];
+    console.error = (...args) => errors.push(args);
 
-    const { results } = await queryInline("azul");
-
-    assert.equal(results.length, 1);
-    const [article] = results;
-    assert.equal(article.type, "article");
-    assert.equal(article.title, "Azul");
-    assert.equal(article.thumbnail_url, "https://example.com/azul.png");
-    assert.equal(article.description, "A".repeat(97) + "...");
-    assert.equal(article.input_message_content.parse_mode, "Markdown");
-    assert.equal(
-        article.input_message_content.message_text,
-        [
-            "*Azul & Friends*",
-            "Designer(s): Michael Kiesling",
-            "Rank: 78",
-            "Average rating: 7.8",
-            "Weight: 1.76",
-            "Published in: 2017",
-            "Players: 2 - 4 (Best: 2)",
-            "Playing time: 45",
-            "",
-            "[Open in BGG](https://boardgamegeek.com/boardgame/42/)",
-        ].join("\n")
-    );
-});
-
-test("inline search returns no articles when BGG search finds no games", async () => {
-    const { queryInline } = setupBot({
-        async getBggSearch() {
-            return {};
-        },
-    });
-
-    assert.deepEqual((await queryInline("unknown")).results, []);
-});
-
-test("inline search returns no articles when BGG search fails", async () => {
-    const { queryInline } = setupBot({
-        async getBggSearch() {
-            throw new Error("BGG search unavailable");
-        },
-    });
-
-    assert.deepEqual((await queryInline("azul")).results, []);
+    try {
+        const { answer } = queryInline("azul");
+        assert.deepEqual(await answer, {
+            inline_query_id: "query-1",
+            results: [],
+        });
+        assert.deepEqual(errors, [
+            ["Could not look up inline query query-1:", error],
+        ]);
+    } finally {
+        console.error = originalConsoleError;
+    }
 });

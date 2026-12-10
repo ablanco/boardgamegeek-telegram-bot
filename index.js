@@ -7,10 +7,24 @@ const http = require('http');
 const { Bot } = require('node-telegram-bot-api');
 const bggClient = require('bgg-xml-api-client');
 const registerHandlers = require('./src/bggBot');
+const createInlineLookup = require('./src/inlineLookup');
 const settings = require('./src/settings');
 
+const bgg = {
+    search(query) {
+        return bggClient.getBggSearch(
+            { query, type: ['boardgame', 'boardgameexpansion'] },
+            settings.bggClient
+        );
+    },
+    getGameDetails(id) {
+        return bggClient.getBggThing({ id, stats: 1 }, settings.bggClient);
+    },
+};
+
 const bot = new Bot(settings.token);
-registerHandlers(bot, bggClient, settings);
+const lookup = createInlineLookup({ bgg, maxResults: settings.maxResults });
+registerHandlers(bot, lookup);
 
 const hostname = '0.0.0.0';
 const port = process.env.PORT || 8000;
