@@ -2,43 +2,56 @@
 
 [![Maintainability](https://api.codeclimate.com/v1/badges/36c939290fced6604834/maintainability)](https://codeclimate.com/github/ablanco/boardgamegeek-telegram-bot/maintainability)
 
-A Telegram bot for the BoardGameGeek.
+A Telegram bot for finding and sharing BoardGameGeek games and expansions from any chat.
 
-It works in inline mode. Write `@the_bgg_bot <game_name>` in any Telegram chat
-and you'll get a menu where you can choose the game you want to share.
+## Use the bot in Telegram
 
-This bot makes use of the BGG's
-[xmlapi2](https://boardgamegeek.com/using_the_xml_api).
+Type `@the_bgg_bot` followed by a game name, for example `@the_bgg_bot Azul`.
+Select a result to send a message with the game's rating, player count, play time,
+and a link to its BoardGameGeek page.
 
-![Example of bot usage](http://i.imgur.com/17EBjFn.gif)
+![Selecting and sharing a game from Telegram inline results](https://i.imgur.com/17EBjFn.gif)
 
-[![Powered by BGG](https://raw.githubusercontent.com/ablanco/boardgamegeek-telegram-bot/refs/heads/master/powered_by_BGG_01_SM.png)](https://boardgamegeek.com/)
+[![Powered by BGG](powered_by_BGG_01_SM.png)](https://boardgamegeek.com/)
 
 ## Development
 
-Install dependencies with `npm ci` and run the unit tests with `npm test`.
-The tests run offline and require no Telegram or BoardGameGeek credentials.
+The bot runs on Node.js 18.2 or newer. Use Node.js 24 or newer for development
+so you can run ESLint.
 
-## Boring Legal Stuff
+```sh
+npm ci
+npm test
+./node_modules/.bin/eslint index.js src test
+```
 
-MIT License
+The unit tests cover Telegram handlers and inline lookup. They run offline and
+require no credentials.
 
-Copyright (c) 2016 Alejandro Blanco
+## Run your own bot
 
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
+1. Install the dependencies with `npm ci`.
+2. Create a Telegram bot with `@BotFather` and save its token. Send `/setinline`
+   to `@BotFather` to enable inline queries for your bot. [Telegram inline bot guide](https://core.telegram.org/bots/inline)
+3. Set `bggClient.authorizationKey` in your local copy of `src/settings.js` to
+   your BoardGameGeek API token. Keep the token out of Git commits. [BoardGameGeek XML API guide](https://boardgamegeek.com/using_the_xml_api)
+4. Start the bot from the repository root in Bash.
 
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
+    ```bash
+    read -rsp 'Telegram bot token: ' telegram_bot_token
+    printf '\n'
+    BGG_TELEGRAM_BOT_TOKEN="$telegram_bot_token" node index.js
+    ```
 
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
+5. In a Telegram chat, type your bot's username followed by a space. An empty
+   query should show no results. Add a game name such as `Azul`, then select a
+   result to check the shared message.
+
+The bot polls Telegram for updates. It also serves a plain-text usage message
+over HTTP on port `8000`. Set `PORT` to use a different HTTP port.
+
+For startup and inline lookup details, see [Architecture](ARCHITECTURE.md).
+
+## License
+
+[MIT](LICENSE) © 2016 Alejandro Blanco.
